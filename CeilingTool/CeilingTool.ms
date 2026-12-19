@@ -1,6 +1,6 @@
 /*
 ================================================================================
- CeilingTool v2.2  —  3ds Max uchun potolok (shift) yasovchi
+ CeilingTool v2.3  —  3ds Max uchun potolok (shift) yasovchi
 ================================================================================
  Nima qiladi (v2 interfeysi, foydalanuvchi tanlagan 2-variant):
    To'q temali oyna: tepada xona o'lchamlari va rejimlar (Kontur / Spot /
@@ -11,7 +11,11 @@
    Corona chiroqlari qilib yaratadi.
 
  Koordinatalar: tepadan ko'rinish, X = o'ngga, Y = yuqoriga (dunyo XY).
-   Z = poldan balandlik. Barcha o'lchamlar mm.
+   Z = poldan balandlik (pol dunyoda CT_BaseZ balandlikda). Barcha o'lchamlar mm.
+
+ v2.3: "Sahnadan" tugmasi - sahnadagi tayyor potolokni (masalan Archuz
+   eksporti) o'qiydi: xona konturi, sathlar shakli, o'lchami va balandligi
+   oynaga ko'chadi. YARATISH potolokni aynan o'sha joyga (X, Y, Z) qo'yadi.
 
  Tuzilishi:
    1) MT_ kutubxona (MoldingTool.ms dan olingan, bir xil): birliklar,
@@ -568,10 +572,11 @@ fn MT_pickCatalog typ cur =
 -- ============================================================================
 -- 2. POTOLOK MA'LUMOTLARI
 -- ============================================================================
--- kind: 1 to'rtburchak, 2 yumaloq burchak, 3 oval
+-- kind: 1 to'rtburchak, 2 yumaloq burchak, 3 oval, 4 erkin shakl (sahnadan olingan)
+-- pts: erkin shakl nuqtalari, x/y/w/h ramkasiga nisbatan 0..1 (surish va o'lcham o'zgartirish shundoq ishlaydi)
 -- lvl: plitadan pastga masofa (mm). 0 = plitaning o'zi. Shift balandligi = CT_SlabH - lvl
 -- vis: ko'rinadimi (yashirilgani yaratilmaydi), crnCat: karniz katalog indeksi (0 = standart)
-struct CT_Shape (kind = 1, x = 0.0, y = 0.0, w = 1000.0, h = 1000.0, lvl = 100.0, led = false, crn = false, vis = true, crnCat = 0)
+struct CT_Shape (kind = 1, x = 0.0, y = 0.0, w = 1000.0, h = 1000.0, lvl = 100.0, led = false, crn = false, vis = true, crnCat = 0, pts = undefined)
 -- kind: 1 spot, 2 lyustra
 struct CT_Light (kind = 1, x = 0.0, y = 0.0)
 struct CT_Line (x0 = 0.0, y0 = 0.0, x1 = 1000.0, y1 = 0.0)
@@ -598,8 +603,13 @@ if CT_Shapes == undefined do CT_Shapes = #()
 -- eski versiyadan (v1) xotirada qolgan sathlarni yangi tuzilishga o'tkazish
 CT_Shapes = for s in CT_Shapes collect
 (
-    try (s.vis; s.crnCat; s)
-    catch (try (CT_Shape kind:s.kind x:s.x y:s.y w:s.w h:s.h lvl:s.lvl led:s.led crn:s.crn) catch (CT_Shape()))
+    try (s.vis; s.crnCat; s.pts; s)
+    catch
+    (
+        local ns = CT_Shape()
+        for nm in #(#kind, #x, #y, #w, #h, #lvl, #led, #crn, #vis, #crnCat) do try (setProperty ns nm (getProperty s nm)) catch ()
+        ns
+    )
 )
 if CT_Lights == undefined do CT_Lights = #()
 if CT_Lines == undefined do CT_Lines = #()
@@ -610,6 +620,8 @@ if CT_RootLvl == undefined do CT_RootLvl = 150.0
 if CT_WallCrn == undefined do CT_WallCrn = true
 if CT_WallCat == undefined do CT_WallCat = 0
 if CT_NicheCat == undefined do CT_NicheCat = 0
+global CT_BaseZ
+if CT_BaseZ == undefined do CT_BaseZ = 0.0   -- pol balandligi dunyoda (mm)
 
 -- LED nisha o'lchamlari (mm)
 global CT_Gap = 80.0      -- yashirin cho'ntak chuqurligi (gorizontal)
@@ -665,6 +677,12 @@ fn CT_shapePts s =
                 append pts [cx + s.w / 2.0 * cos a, cy + s.h / 2.0 * sin a]
             )
         )
+        4: (
+            if s.pts != undefined and s.pts.count >= 3 then
+                pts = for u in s.pts collect [s.x + u.x * s.w, s.y + u.y * s.h]
+            else
+                pts = #([s.x, s.y], [s.x + s.w, s.y], [s.x + s.w, s.y + s.h], [s.x, s.y + s.h])
+        )
         default: pts = #([s.x, s.y], [s.x + s.w, s.y], [s.x + s.w, s.y + s.h], [s.x, s.y + s.h])
     )
     MT_cleanPts pts
@@ -685,8 +703,13 @@ fn CT_ptIn p pts =
     c
 )
 
--- a kontur b ning ichidami (bbox bo'yicha)
-fn CT_inside a b = a.x >= b.x - 0.5 and a.y >= b.y - 0.5 and a.x + a.w <= b.x + b.w + 0.5 and a.y + a.h <= b.y + b.h + 0.5
+-- a kontur b ning ichidami (bbox bo'yicha; erkin shakl uchun markaz ham ichida bo'lishi kerak)
+fn CT_inside a b =
+(
+    local r = a.x >= b.x - 0.5 and a.y >= b.y - 0.5 and a.x + a.w <= b.x + b.w + 0.5 and a.y + a.h <= b.y + b.h + 0.5
+    if r and b.kind == 4 do r = CT_ptIn [a.x + a.w / 2.0, a.y + a.h / 2.0] (CT_shapePts b)
+    r
+)
 
 -- ota kontur (0 = xonaning o'zi)
 fn CT_parentOf i =
@@ -980,7 +1003,7 @@ fn CT_create wallCrn lightsOn =
             local a = CT_Shapes[i]
             local b = CT_Shapes[j]
             local ov = a.x < b.x + b.w - 0.5 and b.x < a.x + a.w - 0.5 and a.y < b.y + b.h - 0.5 and b.y < a.y + a.h - 0.5
-            if ov and not (CT_inside a b) and not (CT_inside b a) do append warn ((i as string) + " va " + (j as string))
+            if ov and a.kind != 4 and b.kind != 4 and not (CT_inside a b) and not (CT_inside b a) do append warn ((i as string) + " va " + (j as string))
         )
     if warn.count > 0 and not (queryBox ("Ba'zi konturlar bir-birini kesib o'tgan (" + warn[1] + "). Ular ichma-ich yoki alohida bo'lishi kerak.\nBaribir yaratilsinmi?") title:"Potolok") do return false
 
@@ -1203,6 +1226,10 @@ fn CT_create wallCrn lightsOn =
                 )
             )
 
+            -- pol balandligi: hammasini dunyodagi joyiga ko'tarish (sahnadan olingan potolok)
+            if CT_BaseZ != 0.0 do
+                for o in extras where isValidNode o and (o.parent == undefined or (findItem extras o.parent) == 0) do
+                    move o [0.0, 0.0, CT_BaseZ * k]
             if extras.count > 1 then select (group extras name:(uniqueName "Potolok_guruh_"))
             else if extras.count == 1 do select extras[1]
         )
@@ -1250,11 +1277,372 @@ fn CT_askNumber caption v =
 
 fn CT_cA a r g b = (dotNetClass "System.Drawing.Color").FromArgb a r g b
 fn CT_m v = (formattedPrint (v / 1000.0) format:".2f") + " m"
-fn CT_kindName k = case k of (2: "Yumaloq burchak"; 3: "Oval"; default: "To'rtburchak")
+-- ============================================================================
+-- 4b. SAHNADAN OLISH (Archuz va boshqa dasturlardan eksport qilingan potolok)
+-- ============================================================================
+-- G'oya: potolokning pastga qaragan yuzalari (gipsokarton sirtlari) olinadi,
+-- balandligi (Z) bo'yicha guruhlanadi; har bir guruhdagi yuzalarning tashqi
+-- chegarasi bitta sath konturi bo'ladi. Eng katta kontur - asosiy sath,
+-- qolganlari - CT_Shapes (to'rtburchak yoki erkin shakl). Dunyo X/Y o'zgarmaydi,
+-- pol balandligi CT_BaseZ ga yoziladi, shuning uchun YARATISH aynan joyiga tushadi.
+
+-- 2D nuqta kaliti (0.5 mm aniqlik bilan payvandlash)
+fn CT_vk p = (((floor (p.x * 2.0 + 0.5)) as integer) as string) + "_" + (((floor (p.y * 2.0 + 0.5)) as integer) as string)
+fn CT_ekey a b = if a < b then ((a as string) + "_" + (b as string)) else ((b as string) + "_" + (a as string))
+fn CT_cmpX a b = if a.x < b.x then -1 else if a.x > b.x then 1 else 0
+fn CT_cmpZ a b zs: = (local d = zs[a] - zs[b]; if d < 0 then -1 else if d > 0 then 1 else 0)
+fn CT_cmpReg a b = (local d = b[3] - a[3]; if d < 0 then -1 else if d > 0 then 1 else 0)
+fn CT_r1 v = (floor (v * 10.0 + 0.5)) / 10.0
+fn CT_dictInc d kk = if HasDictValue d kk then (PutDictValue d kk ((GetDictValue d kk) + 1); false) else (PutDictValue d kk 1; true)
+
+-- uchburchaklar (#(p1, p2, p3), 2D) -> yopiq chegara konturlari
+fn CT_boundaryLoops tris =
+(
+    local vIdx = Dictionary #string
+    local vPos = #()
+    local eCnt = Dictionary #string
+    local eAB = #()
+    for t in tris do
+    (
+        local ids = #()
+        for p in t do
+        (
+            local kk = CT_vk p
+            if not (HasDictValue vIdx kk) do (append vPos p; PutDictValue vIdx kk vPos.count)
+            append ids (GetDictValue vIdx kk)
+        )
+        for j = 1 to 3 do
+        (
+            local a = ids[j]
+            local b = ids[if j == 3 then 1 else j + 1]
+            if a != b and (CT_dictInc eCnt (CT_ekey a b)) do append eAB #(a, b)
+        )
+    )
+    -- bitta yuzaga tegishli qirralar = chegara nomzodlari
+    local cand = for ab in eAB where (mod (GetDictValue eCnt (CT_ekey ab[1] ab[2])) 2) == 1 collect ab
+
+    -- T-tutashuvlar: nomzod qirra ichida boshqa nomzodning uchi yotsa, qirrani bo'lamiz
+    local cell = 250.0
+    local gridD = Dictionary #string
+    local cv = #{}
+    for ab in cand do (cv[ab[1]] = true; cv[ab[2]] = true)
+    for v in cv do
+    (
+        local gk = (((floor (vPos[v].x / cell)) as integer) as string) + "_" + (((floor (vPos[v].y / cell)) as integer) as string)
+        if HasDictValue gridD gk then append (GetDictValue gridD gk) v else PutDictValue gridD gk #(v)
+    )
+    local sub = Dictionary #string
+    local subAB = #()
+    for ab in cand do
+    (
+        local pA = vPos[ab[1]]
+        local pB = vPos[ab[2]]
+        local dx = pB.x - pA.x
+        local dy = pB.y - pA.y
+        local L2 = dx * dx + dy * dy
+        local splits = #()
+        if L2 > 1e-6 do
+        (
+            local gx0 = (floor (((amin #(pA.x, pB.x)) - 1.0) / cell)) as integer
+            local gx1 = (floor (((amax #(pA.x, pB.x)) + 1.0) / cell)) as integer
+            local gy0 = (floor (((amin #(pA.y, pB.y)) - 1.0) / cell)) as integer
+            local gy1 = (floor (((amax #(pA.y, pB.y)) + 1.0) / cell)) as integer
+            for gx = gx0 to gx1 do
+                for gy = gy0 to gy1 do
+                (
+                    local gk = (gx as string) + "_" + (gy as string)
+                    if HasDictValue gridD gk do
+                        for v in (GetDictValue gridD gk) do
+                            if v != ab[1] and v != ab[2] do
+                            (
+                                local pP = vPos[v]
+                                local tt = ((pP.x - pA.x) * dx + (pP.y - pA.y) * dy) / L2
+                                if tt > 1e-4 and tt < 1.0 - 1e-4 do
+                                    if (abs (pP.x - (pA.x + dx * tt))) < 0.6 and (abs (pP.y - (pA.y + dy * tt))) < 0.6 do
+                                        append splits [tt, v]
+                            )
+                )
+        )
+        qsort splits CT_cmpX
+        local chain = #(ab[1])
+        for q in splits do append chain (q.y as integer)
+        append chain ab[2]
+        for j = 1 to chain.count - 1 do
+            if chain[j] != chain[j + 1] and (CT_dictInc sub (CT_ekey chain[j] chain[j + 1])) do append subAB #(chain[j], chain[j + 1])
+    )
+    local bnd = for ab in subAB where (mod (GetDictValue sub (CT_ekey ab[1] ab[2])) 2) == 1 collect ab
+
+    -- qirralarni zanjirga ulash
+    local adj = for i = 1 to vPos.count collect #()
+    for i = 1 to bnd.count do (append adj[bnd[i][1]] i; append adj[bnd[i][2]] i)
+    local used = #{}
+    local loops = #()
+    for i = 1 to bnd.count do
+    (
+        if not used[i] do
+        (
+            used[i] = true
+            local startV = bnd[i][1]
+            local cur = bnd[i][2]
+            local ids = #(startV)
+            local closedOK = true
+            local guard = 0
+            while cur != startV and closedOK and guard < 200000 do
+            (
+                guard += 1
+                append ids cur
+                local nx = 0
+                for ei in adj[cur] do if nx == 0 and not used[ei] do nx = ei
+                if nx == 0 then closedOK = false
+                else
+                (
+                    used[nx] = true
+                    cur = if bnd[nx][1] == cur then bnd[nx][2] else bnd[nx][1]
+                )
+            )
+            if closedOK and ids.count >= 3 do append loops (for v in ids collect vPos[v])
+        )
+    )
+    loops
+)
+
+-- bir chiziqda yotgan ortiqcha nuqtalarni olib tashlash
+fn CT_simplify pts tol =
+(
+    local res = MT_cleanPts pts
+    local i = 1
+    while i <= res.count and res.count > 3 do
+    (
+        local n = res.count
+        local a = res[if i == 1 then n else i - 1]
+        local b = res[i]
+        local c = res[if i == n then 1 else i + 1]
+        local L = MT_d2 a c
+        local dist = if L < 1e-6 then 0.0 else (abs ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x))) / L
+        if dist < tol then (deleteItem res i; if i > 1 do i -= 1) else i += 1
+    )
+    res
+)
+
+-- teshik bo'lmagan (tashqi) konturlar, minA mm2 dan kattalari
+fn CT_outerLoops loops minA =
+(
+    local res = #()
+    for i = 1 to loops.count do
+    (
+        local p = loops[i][1]
+        local depth = 0
+        for j = 1 to loops.count do if j != i and (CT_ptIn p loops[j]) do depth += 1
+        if (mod depth 2) == 0 and (abs (MT_signedArea loops[i])) >= minA do append res (CT_ccw loops[i])
+    )
+    res
+)
+
+fn CT_isRect pts bb =
+(
+    local ok4 = pts.count == 4
+    if ok4 do
+        for p in pts do
+            if not (((abs (p.x - bb[1].x)) < 1.0 or (abs (p.x - bb[2].x)) < 1.0) and ((abs (p.y - bb[1].y)) < 1.0 or (abs (p.y - bb[2].y)) < 1.0)) do ok4 = false
+    ok4
+)
+
+-- obyekt -> dunyo koordinatalaridagi TriMesh.
+-- Editable Poly / Mesh ichida poligonlar belgilangan bo'lsa, faqat ular olinadi.
+fn CT_srcMesh node =
+(
+    local m = undefined
+    if superClassOf node == GeometryClass and (canConvertTo node TriMeshGeometry) do
+    (
+        local fsel = #{}
+        local bo = node.baseObject
+        local isP = classOf bo == Editable_Poly
+        local isM = classOf bo == Editable_mesh
+        if selection.count == 1 and selection[1] == node and node.modifiers.count == 0 and (isP or isM) and \
+           getCommandPanelTaskMode() == #modify and subObjectLevel != undefined and subObjectLevel >= 3 do
+        (
+            try (fsel = if isP then polyop.getFaceSelection node else getFaceSelection node) catch (fsel = #{})
+        )
+        if fsel.numberSet > 0 do
+        (
+            local tmp = copy node
+            try
+            (
+                if isP then polyop.deleteFaces tmp (#{1..(polyop.getNumFaces tmp)} - fsel) delIsoVerts:true
+                else meshop.deleteFaces tmp (#{1..(getNumFaces tmp)} - fsel) delIsoVerts:true
+                m = snapshotAsMesh tmp
+            )
+            catch (m = undefined)
+            try (delete tmp) catch ()
+        )
+        if m == undefined do m = snapshotAsMesh node
+    )
+    m
+)
+
+-- pol balandligini taxmin qilish: potolok ostidan pastga nur (eng past tegish, 1.5..4.5 m oralig'ida)
+fn CT_guessFloor srcNodes roomPts lowZ k =
+(
+    local best = undefined
+    local bb = CT_bbox roomPts
+    local c = (bb[1] + bb[2]) / 2.0
+    local probes = #(c)
+    for f in #([0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]) do
+        append probes [bb[1].x + (bb[2].x - bb[1].x) * f.x, bb[1].y + (bb[2].y - bb[1].y) * f.y]
+    for p in probes where (CT_ptIn p roomPts) do
+    (
+        local hits = try (intersectRayScene (ray ([p.x, p.y, lowZ - 5.0] * k) [0, 0, -1])) catch #()
+        if hits == undefined do hits = #()
+        for h in hits do
+        (
+            local nd = h[1]
+            if isValidNode nd and (findItem srcNodes nd) == 0 and not nd.isHidden do
+            (
+                local z = h[2].pos.z / k
+                if z < lowZ - 1500.0 and z > lowZ - 4500.0 and (best == undefined or z < best) do best = z
+            )
+        )
+    )
+    best
+)
+
+-- asosiy funksiya: tanlangan obyektlardan CT_ ma'lumotlarini to'ldiradi
+fn CT_importNodes nodes =
+(
+    local k = MT_mmK()
+    local srcs = for o in nodes where isValidNode o and superClassOf o == GeometryClass and not o.isHidden collect o
+    local tris = #()
+    local zs = #()
+    local topZ = -1e9
+    local upTris = #()
+    local upZs = #()
+    for o in srcs do
+    (
+        local m = CT_srcMesh o
+        if m != undefined do
+        (
+            for v = 1 to m.numverts do (local z = (getVert m v).z / k; if z > topZ do topZ = z)
+            for f = 1 to m.numfaces do
+            (
+                local nrm = getFaceNormal m f
+                if (abs nrm.z) > 0.94 do
+                (
+                    local fv = getFace m f
+                    local a = (getVert m fv.x) / k
+                    local b = (getVert m fv.y) / k
+                    local c = (getVert m fv.z) / k
+                    local t3 = #([a.x, a.y], [b.x, b.y], [c.x, c.y])
+                    local zm = (a.z + b.z + c.z) / 3.0
+                    if nrm.z < 0 then (append tris t3; append zs zm)
+                    else (append upTris t3; append upZs zm)
+                )
+            )
+            try (free m) catch ()
+        )
+    )
+    -- bir tomonlama tekislik bo'lib, normali tepaga qaragan bo'lsa ham ishlasin
+    if tris.count == 0 do (tris = upTris; zs = upZs)
+    if tris.count == 0 then
+    (
+        messageBox "Tanlangan obyektda pastga qaragan (potolok) yuzalar topilmadi.\nPotolok obyektini yoki uning poligonlarini tanlang." title:"Potolok"
+        false
+    )
+    else
+    (
+        -- balandlik bo'yicha guruhlash (3 mm aniqlik)
+        local order = for i = 1 to zs.count collect i
+        qsort order CT_cmpZ zs:zs
+        local clId = for i = 1 to zs.count collect 0
+        local clZ = #()
+        local prevZ = undefined
+        for i in order do
+        (
+            if prevZ == undefined or zs[i] - prevZ > 3.0 do append clZ #(0.0, 0)
+            local cI = clZ.count
+            clZ[cI][1] += zs[i]
+            clZ[cI][2] += 1
+            clId[i] = cI
+            prevZ = zs[i]
+        )
+        -- har bir balandlikdagi tashqi konturlar = sathlar
+        local regs = #()
+        for cI = 1 to clZ.count do
+        (
+            local zc = clZ[cI][1] / clZ[cI][2]
+            local ct = for i = 1 to tris.count where clId[i] == cI collect tris[i]
+            local lps = for L in (CT_boundaryLoops ct) collect (CT_simplify L 0.5)
+            for L in (CT_outerLoops lps 10000.0) do append regs #(L, zc, abs (MT_signedArea L))
+        )
+        if regs.count == 0 then
+        (
+            messageBox "Potolok konturlarini o'qib bo'lmadi (yuzalar juda kichik yoki yopiq emas)." title:"Potolok"
+            false
+        )
+        else
+        (
+            qsort regs CT_cmpReg
+            -- xona konturi: barcha pastki yuzalar birgalikda
+            local room = undefined
+            local uni = for L in (CT_boundaryLoops tris) collect (CT_simplify L 0.5)
+            for L in (CT_outerLoops uni 10000.0) do
+                if room == undefined or (abs (MT_signedArea L)) > (abs (MT_signedArea room)) do room = L
+            if room == undefined or (abs (MT_signedArea room)) < regs[1][3] * 0.99 do room = regs[1][1]
+
+            local hiZ = amax (for r in regs collect r[2])
+            local loZ = amin (for r in regs collect r[2])
+            local slabZ = amax #(topZ, hiZ)
+            local guess = CT_guessFloor srcs room loZ k
+            if guess == undefined do guess = if loZ < 4500.0 then 0.0 else loZ - 2700.0
+            guess = floor (guess + 0.5)
+            local fz = CT_askNumber ("Pol balandligi (Z), mm. Potolok: " + (CT_m (loZ - guess)) + " ... " + (CT_m (hiZ - guess))) guess
+            if fz == undefined then false
+            else if slabZ - fz < 1000.0 then
+            (
+                messageBox "Pol potolokdan kamida 1 m pastda bo'lishi kerak." title:"Potolok"
+                false
+            )
+            else
+            (
+                CT_BaseZ = fz
+                CT_SlabH = CT_r1 (slabZ - fz)
+                CT_RoomPts = CT_ccw (for p in room collect [CT_r1 p.x, CT_r1 p.y])
+                CT_RoomFromSpline = true
+                CT_RootLvl = CT_r1 (slabZ - regs[1][2])
+                local roomA = abs (MT_signedArea room)
+                CT_Shapes = #()
+                CT_Lights = #()
+                CT_Lines = #()
+                for i = 1 to regs.count do
+                (
+                    if not (i == 1 and regs[i][3] >= roomA * 0.95) do
+                    (
+                        local L = regs[i][1]
+                        local bb = CT_bbox L
+                        local w = bb[2].x - bb[1].x
+                        local h = bb[2].y - bb[1].y
+                        if w > 1.0 and h > 1.0 do
+                        (
+                            local s = CT_Shape x:(CT_r1 bb[1].x) y:(CT_r1 bb[1].y) w:(CT_r1 w) h:(CT_r1 h) lvl:(CT_r1 (slabZ - regs[i][2])) led:false crn:false
+                            if not (CT_isRect L bb) do
+                            (
+                                s.kind = 4
+                                s.pts = for p in L collect [(p.x - bb[1].x) / w, (p.y - bb[1].y) / h]
+                            )
+                            append CT_Shapes s
+                        )
+                    )
+                )
+                true
+            )
+        )
+    )
+)
+
+fn CT_kindName k = case k of (2: "Yumaloq burchak"; 3: "Oval"; 4: "Erkin shakl"; default: "To'rtburchak")
 
 try (destroyDialog CT_Roll) catch ()
 
-rollout CT_Roll "Potolok v2.2" width:1120 height:700
+rollout CT_Roll "Potolok v2.3" width:1120 height:700
 (
     -- o'lchamlar
     local planW = 712
@@ -1337,9 +1725,10 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
     edittext edL "" pos:[196, 11] width:62
     label lbH "Balandlik:" pos:[264, 14] align:#left
     edittext edH "" pos:[312, 11] width:62
-    button btnOpen "Ochish" pos:[384, 9] width:66 height:24
-    button btnSave "Saqlash" pos:[454, 9] width:66 height:24
-    checkbox chkLights "Corona chiroqlari" pos:[532, 13] checked:true
+    button btnOpen "Ochish" pos:[382, 9] width:54 height:24
+    button btnSave "Saqlash" pos:[438, 9] width:58 height:24
+    button btnImp "Sahnadan" pos:[498, 9] width:68 height:24 tooltip:"Sahnadagi tayyor potolokni (Archuz eksporti) o'qish: obyektni yoki uning poligonlarini tanlab bosing"
+    checkbox chkLights "Corona" pos:[574, 13] checked:true tooltip:"Corona chiroqlarini ham yaratish"
 
     -- ------------------------------------------------------------ yordamchi chizish
     fn pen c w = dotNetObject "System.Drawing.Pen" c (w as float)
@@ -1405,6 +1794,7 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
         (
             2: drawRR g p x y w h 6
             3: g.DrawEllipse p (x as integer) (y as integer) (w as integer) (h as integer)
+            4: drawPoly g p #([x, y], [x + w, y], [x + w, y + h * 0.55], [x + w * 0.55, y + h * 0.55], [x + w * 0.55, y + h], [x, y + h])
             default: drawRR g p x y w h 2
         )
     )
@@ -2644,6 +3034,22 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
             else messageBox "Bu splayndan xona konturini o'qib bo'lmadi." title:"Potolok"
         )
     )
+    fn geoFilt o = superClassOf o == GeometryClass
+    fn cmdImport =
+    (
+        local nodes = for o in selection where superClassOf o == GeometryClass collect o
+        if nodes.count == 0 do
+        (
+            local o = pickObject message:"Potolok obyektini tanlang" filter:geoFilt
+            if isValidNode o do nodes = #(o)
+        )
+        if nodes.count > 0 and (CT_importNodes nodes) do
+        (
+            sel #none 0
+            fitView()
+            redrawAll()
+        )
+    )
     fn cmdClear =
     (
         if queryBox "Hamma sathlar va chiroqlar o'chirilsinmi?" title:"Potolok" do
@@ -2655,7 +3061,7 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
             redrawAll()
         )
     )
-    fn helpText = "SICHQONCHA (reja):\n- G'ildirak: zoom, o'rta tugma bilan torting: surish, 'Moslash': butun xona\n\nTANLASH rejimi:\n- Bosing: tanlash, Shift/Ctrl + bosish: qo'shish yoki olib tashlash\n- Bo'sh joyda torting: ramka bilan tanlash, tanlanganlarni surib ko'chirish\n- Delete: o'chirish, Esc: tanlovni bekor qilish\n\nRAZREZ: kvadrat nuqtani suring (balandlik + o'lcham), gorizontal chiziqni suring (balandlik), pog'ona chizig'ini suring (o'lcham).\n\nSPOT / LYUSTRA modeli: rejimni yoqib, sarlavhadagi 'Model' ni bosing va sahnadan obyekt tanlang (o'ng tugma: standartga qaytish).\n\nKONTUR rejimi:\n- Bo'sh joyda torting: yangi sath (shakli tepada 'Yangi shakl')\n- Suring: ko'chirish (ichidagi sathlar va chiroqlar ham)\n- Chetidan torting: o'lcham, Ctrl + surish: nusxa\n- Qizil o'lchamga 2 marta bosing: aniq raqam\n\nSPOT / LYUSTRA: bosing - qo'yiladi, suring - ko'chadi.\nCHIZIQLI CHIROQ: torting (Shift bilan qiya).\n\nSATHLAR ro'yxati:\n- Ko'z: yashirish (yashirilgan sath yaratilmaydi)\n- Miniatyura: shaklni almashtirish\n- '0.12 m' ni bosing: aniq qiymat, ustida g'ildirak: 10 mm (Shift: 50 mm)\n- LED, Karniz: yoqish / o'chirish\n- '+': tanlangan sath ichiga yangi sath, '-': o'chirish\n\nKARNIZ PROFILLARI: plitkani bosing - tanlangan sathga biriktiriladi.\nSath 1 karnizi devor bo'ylab yuradi.\n\nO'ng tugma: LED, karniz, spotlar, shakl, o'chirish."
+    fn helpText = "SICHQONCHA (reja):\n- G'ildirak: zoom, o'rta tugma bilan torting: surish, 'Moslash': butun xona\n\nTANLASH rejimi:\n- Bosing: tanlash, Shift/Ctrl + bosish: qo'shish yoki olib tashlash\n- Bo'sh joyda torting: ramka bilan tanlash, tanlanganlarni surib ko'chirish\n- Delete: o'chirish, Esc: tanlovni bekor qilish\n\nRAZREZ: kvadrat nuqtani suring (balandlik + o'lcham), gorizontal chiziqni suring (balandlik), pog'ona chizig'ini suring (o'lcham).\n\nSPOT / LYUSTRA modeli: rejimni yoqib, sarlavhadagi 'Model' ni bosing va sahnadan obyekt tanlang (o'ng tugma: standartga qaytish).\n\nKONTUR rejimi:\n- Bo'sh joyda torting: yangi sath (shakli tepada 'Yangi shakl')\n- Suring: ko'chirish (ichidagi sathlar va chiroqlar ham)\n- Chetidan torting: o'lcham, Ctrl + surish: nusxa\n- Qizil o'lchamga 2 marta bosing: aniq raqam\n\nSPOT / LYUSTRA: bosing - qo'yiladi, suring - ko'chadi.\nCHIZIQLI CHIROQ: torting (Shift bilan qiya).\n\nSATHLAR ro'yxati:\n- Ko'z: yashirish (yashirilgan sath yaratilmaydi)\n- Miniatyura: shaklni almashtirish\n- '0.12 m' ni bosing: aniq qiymat, ustida g'ildirak: 10 mm (Shift: 50 mm)\n- LED, Karniz: yoqish / o'chirish\n- '+': tanlangan sath ichiga yangi sath, '-': o'chirish\n\nKARNIZ PROFILLARI: plitkani bosing - tanlangan sathga biriktiriladi.\nSath 1 karnizi devor bo'ylab yuradi.\n\nO'ng tugma: LED, karniz, spotlar, shakl, o'chirish.\n\nSAHNADAN (Archuz potoloki):\n- Sahnada potolok obyektini tanlang (yoki Editable Poly ichida faqat potolok poligonlarini belgilang) va 'Sahnadan' ni bosing\n- Pol balandligini tasdiqlang: shakl, o'lcham va sathlar oynaga ko'chadi\n- YARATISH potolokni aynan o'sha joyga qo'yadi (asl obyektni keyin yashiring)."
 
     -- ------------------------------------------------------------ saqlash
     fn catCode c = if c > 0 then MT_Cat[c][2] else if c == -1 then "CUSTOM" else "-"
@@ -2668,6 +3074,7 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
             format "CEILING 2\n" to:fs
             format "LEVELS % %\n" CT_SlabH CT_RootLvl to:fs
             format "SEG %\n" CT_Seg to:fs
+            format "BASEZ %\n" CT_BaseZ to:fs
             format "CROWN % % -\n" CT_WallCrn (catCode CT_WallCat) to:fs
             format "ROOM %" CT_RoomFromSpline to:fs
             for p in CT_RoomPts do format " % %" p.x p.y to:fs
@@ -2678,7 +3085,16 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
                 for q in CT_CustomCrn[1] do format " % %" q.x q.y to:fs
                 format "\n" to:fs
             )
-            for s in CT_Shapes do format "SHAPE % % % % % % % % % %\n" s.kind s.x s.y s.w s.h s.lvl s.led s.crn s.vis (catCode s.crnCat) to:fs
+            for s in CT_Shapes do
+            (
+                format "SHAPE % % % % % % % % % %\n" s.kind s.x s.y s.w s.h s.lvl s.led s.crn s.vis (catCode s.crnCat) to:fs
+                if s.pts != undefined and s.pts.count >= 3 do
+                (
+                    format "SHPTS" to:fs
+                    for u in s.pts do format " % %" u.x u.y to:fs
+                    format "\n" to:fs
+                )
+            )
             for L in CT_Lights do format "LIGHT % % %\n" L.kind L.x L.y to:fs
             for l in CT_Lines do format "LINE % % % %\n" l.x0 l.y0 l.x1 l.y1 to:fs
             close fs
@@ -2693,6 +3109,7 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
             CT_Lights = #()
             CT_Lines = #()
             local oldNiche = 0
+            CT_BaseZ = 0.0
             while not eof fs do
             (
                 local t = filterString (readLine fs) " \t"
@@ -2700,6 +3117,9 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
                 (
                     "LEVELS": if t.count >= 3 do (CT_SlabH = t[2] as float; CT_RootLvl = t[3] as float)
                     "SEG": CT_Seg = amax #(2, t[2] as integer)
+                    "BASEZ": CT_BaseZ = t[2] as float
+                    "SHPTS": if t.count >= 7 and CT_Shapes.count > 0 do
+                        CT_Shapes[CT_Shapes.count].pts = for j = 2 to t.count - 1 by 2 collect [t[j] as float, t[j + 1] as float]
                     "CROWN": if t.count >= 4 do (CT_WallCrn = (t[2] == "true"); CT_WallCat = catFromCode t[3]; oldNiche = MT_catFind t[4])
                     "ROOM": if t.count >= 8 do
                     (
@@ -2801,6 +3221,7 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
         local f = getSaveFileName caption:"Potolok sxemasini saqlash" types:"Potolok sxema (*.ptl)|*.ptl"
         if f != undefined do saveLayout f
     )
+    on btnImp pressed do cmdImport()
     on btnOpen pressed do
     (
         local f = getOpenFileName caption:"Potolok sxemasini ochish" types:"Potolok sxema (*.ptl)|*.ptl|Hammasi|*.*"
@@ -2856,7 +3277,7 @@ rollout CT_Roll "Potolok v2.2" width:1120 height:700
             case h[2] of
             (
                 #eye: (if s != undefined do s.vis = not s.vis; if s != undefined and not s.vis and selKind == #shape and selIdx == r do sel #none 0)
-                #thumb: (if s != undefined do (s.kind = ((mod s.kind 3) as integer) + 1); if r == 0 then sel #none 0 else sel #shape r)
+                #thumb: (if s != undefined do (s.kind = if s.kind == 3 and s.pts != undefined then 4 else if s.kind >= 3 then 1 else s.kind + 1); if r == 0 then sel #none 0 else sel #shape r)
                 #drop: (if r == 0 then sel #none 0 else sel #shape r; redrawAll(); editDrop r)
                 #led: (if s != undefined do (s.led = not s.led; sel #shape r))
                 #crn: (if s != undefined then (s.crn = not s.crn; sel #shape r) else (CT_WallCrn = not CT_WallCrn; sel #none 0))
@@ -3403,6 +3824,7 @@ rcmenu CT_RoomMenu
     menuItem miRoot "Asosiy sath: plitadan pastga..."
     menuItem miCrn "Devor karnizi (yoqish / o'chirish)"
     menuItem miSpl "Xona shaklini sahnadan olish (splayn)..."
+    menuItem miImp "Butun potolokni sahnadan olish (Archuz)..."
     separator sp1
     menuItem miAdd "Yangi sath qo'shish"
     menuItem miSpE "Spotlar chet bo'ylab (butun xona)"
@@ -3413,6 +3835,7 @@ rcmenu CT_RoomMenu
     on miRoot picked do CT_Roll.editDrop 0
     on miCrn picked do CT_Roll.cmdCrn()
     on miSpl picked do CT_Roll.cmdRoomSpline()
+    on miImp picked do CT_Roll.cmdImport()
     on miAdd picked do CT_Roll.cmdAddLevel()
     on miSpE picked do CT_Roll.cmdSpotsEdge()
     on miCh picked do CT_Roll.cmdChand()
