@@ -1,9 +1,20 @@
-# CeilingTool v2.2 (3ds Max uchun potolok yasovchi)
+# CeilingTool v2.3 (3ds Max uchun potolok yasovchi)
 
 Yangi interfeys siz tanlagan 2-variant asosida qilindi: to'q tema, sathlar ro'yxati, rasmli karniz katalogi va razrez. **YARATISH** ni bossangiz gipsokarton potolok Editable Poly bo'lib, karnizlar va Corona chiroqlari bilan birga yaratiladi.
 
 ## O'rnatish
 **Scripting > Run Script...** > `CeilingTool.ms`. Toolbarga qo'yish: **Customize > Customize User Interface > "Musobek Tools" > "Potolok"**. Oyna 1120 x 700, noutbuk ekraniga sig'adi.
+
+## v2.3 da yangi: tayyor potolokni sahnadan olish (Archuz)
+Archuz'dan 3ds Max'ga kelgan potolokni skriptga ko'chirib, keyin uni tahrirlab qayta yaratish mumkin.
+1. Sahnada potolok obyektini tanlang. Agar potolok boshqa narsalar bilan bitta obyekt bo'lib kelgan bo'lsa, Editable Poly ichida (Polygon yoki Element rejimida) faqat potolok poligonlarini belgilang.
+2. Oynaning tepasidagi **Sahnadan** tugmasini bosing (yoki rejada o'ng tugma > "Butun potolokni sahnadan olish"). Hech narsa tanlanmagan bo'lsa, skript obyektni bosib tanlashni so'raydi.
+3. Skript **pol balandligini (Z)** taxmin qiladi va so'raydi. To'g'ri bo'lsa OK bosing, bo'lmasa to'g'ri raqamni yozing.
+4. Oynaga xona konturi, har bir sathning shakli, o'lchami va plitadan pastga masofasi ko'chadi. To'g'ri burchakli sathlar oddiy to'rtburchak bo'ladi, boshqa shakllar (L shakl, egri, oval) **Erkin shakl** bo'lib keladi. Ularni ham surish, o'lchamini o'zgartirish mumkin.
+5. Endi odatdagidek ishlaysiz: LED, karniz, spot, yangi sathlar qo'shasiz.
+6. **YARATISH** bosilganda potolok aynan asl potolok turgan joyga (X, Y va Z bo'yicha) tushadi. Asl obyektni yashirib qo'ying, ikkalasi ustma-ust bo'ladi.
+
+Qanday o'qiladi: potolokning pastga qaragan yuzalari balandligi bo'yicha guruhlanadi. Har bir balandlikdagi sirtning tashqi chegarasi bitta sath bo'ladi, eng kattasi asosiy sath. Pol balandligi `.ptl` faylda ham saqlanadi. LED nisha va karnizlar avtomatik aniqlanmaydi, ularni o'zingiz yoqasiz.
 
 ## v2.2 da yangi
 - **Silliq aylanalar.** Reja sarlavhasida **Seg 30** tugmasi bor. Bu yumaloq burchakning har 90 gradusiga nechta segment berilishini bildiradi (oval uchun 4 barobar, ya'ni 120). Bosib boshqa raqam yozishingiz mumkin (2 dan 200 gacha). Karnizlar ham shu segmentlar bo'yicha sweep qilinadi. Qiymat `.ptl` faylda saqlanadi.
@@ -18,7 +29,7 @@ Yangi interfeys siz tanlagan 2-variant asosida qilindi: to'q tema, sathlar ro'yx
 - **Mesh artefaktlari tuzatildi.** Potolok endi ichma-ich qutilardan emas, bitta toza sirtdan yasaladi: pastga qaragan shift yuzalari, pog'ona devorlari va LED cho'ntaklari. Ichida yashirin yuzalar qolmaydi, choklar payvandlangan.
 
 ## Oyna tuzilishi
-**Tepada:** Xona **Kenglik / Uzunlik / Balandlik** (plita). Qiymatni yozib Enter bosasiz: `5.2`, `5.20 m` yoki `5200` bo'lishi mumkin. Keyin **Ochish**, **Saqlash** (`.ptl`), **Corona chiroqlari** va rejimlar: **Tanlash | Kontur | Spot | Lyustra | Chiziqli chiroq**.
+**Tepada:** Xona **Kenglik / Uzunlik / Balandlik** (plita). Qiymatni yozib Enter bosasiz: `5.2`, `5.20 m` yoki `5200` bo'lishi mumkin. Keyin **Ochish**, **Saqlash** (`.ptl`), **Sahnadan**, **Corona** (chiroqlar) va rejimlar: **Tanlash | Kontur | Spot | Lyustra | Chiziqli chiroq**.
 
 **Chapda: Yuqoridan ko'rinish (reja)**
 - G'ildirak bilan zoom qilasiz, o'rta tugma bilan tortib surasiz. Sarlavhadagi **Moslash**, **+**, **-** tugmalari ham bor, **?** yordamni ochadi.
@@ -43,11 +54,11 @@ Sarlavhadagi **+** tanlangan sath ichiga yangi sath qo'shadi, **-** tanlangan sa
 **Pastda: Razrez.** Rejadagi shtrix chiziq qayerdan o'tsa, kesim o'sha joydan olinadi. Sath tanlasangiz kesim o'sha sathning o'rtasidan o'tadi. LED bor joylar yorug' bo'lib ko'rinadi, har bir pog'ona ostida `Sath 2  0.12 m` deb yoziladi. O'ngdagi katta **YARATISH** tugmasi hammasini yaratadi.
 
 ## Yaratilganda
-- Hamma narsa dunyo XY tekisligida (tepadan) yaratiladi, Z poldan o'lchanadi. Splayndan olingan xona o'z joyida, oddiy xona esa (0,0) nuqtadan boshlab yaratiladi.
+- Hamma narsa dunyo XY tekisligida (tepadan) yaratiladi, Z poldan o'lchanadi. Splayndan yoki sahnadan olingan xona o'z joyida, oddiy xona esa (0,0) nuqtadan boshlab yaratiladi.
 - **Potolok_**: barcha sathlar bitta Editable Poly bo'ladi (oq material). **Potolok_Karniz_** va **Potolok_LED_** alohida obyektlar.
 - Spotlar va ularning CoronaLight'lari **instance**: bittasining yorqinligini o'zgartirsangiz hammasi o'zgaradi. Lyustra joyida **Lyustra_joyi** nuqtasi va sfera chirog'i bo'ladi.
 
 ## Muhim
-- v2.1 hali 3ds Max'da sinab ko'rilmagan. Xato chiqsa, MAXScript Listener (F11) dagi xabarni yoki skrinshotni yuboring.
+- v2.2 va v2.3 hali 3ds Max'da sinab ko'rilmagan. Xato chiqsa, MAXScript Listener (F11) dagi xabarni yoki skrinshotni yuboring.
 - Eski `.ptl` fayllar ochiladi.
 - Chiroqlarning yorqinligini taxminan qo'ydim, renderga qarab sozlash kerak bo'ladi.
